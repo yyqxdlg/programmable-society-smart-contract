@@ -23,10 +23,10 @@ npx hardhat coverage
 npx hardhat test test/fuzzTest.js
 
 ### 5. Run DApp
-Start Node: npx hardhat node
-Deploy: npx hardhat run scripts/deploy.js --network localhost
-Update index.html with the new Contract Address.
-Open index.html with Live Server and connect MetaMask to Localhost.
+1. **Start Node:** npx hardhat node
+2. **Deploy:** npx hardhat run scripts/deploy.js --network localhost
+3. **Update** index.html with the new Contract Address.
+4. **Open** index.html with Live Server and connect MetaMask to Localhost.
 
 ## 💻 Frontend DApp Features & User Guide
 
