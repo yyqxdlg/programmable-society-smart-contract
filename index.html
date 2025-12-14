@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marriage Registry DApp</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; padding: 20px; max-width: 800px; margin: 0 auto; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h1 { color: #333; text-align: center; }
+        h2 { color: #555; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        button { background-color: #007bff; color: white; border: none; padding: 10px 15px; border-radius: 6px; cursor: pointer; margin: 5px; }
+        button:hover { background-color: #0056b3; }
+        button.danger { background-color: #dc3545; }
+        button.success { background-color: #28a745; }
+        input { padding: 10px; border: 1px solid #ddd; border-radius: 6px; width: 60%; margin: 5px 0; }
+        .status-box { background: #e9ecef; padding: 10px; border-radius: 6px; margin-top: 10px; font-family: monospace; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <h1>💍 On-Chain Marriage Registry</h1>
+
+    <div class="card" id="wallet-section">
+        <button id="connectBtn" style="width: 100%; font-size: 1.2em;">Connect MetaMask</button>
+        <div id="userInfo" class="hidden">
+            <p><strong>My Address:</strong> <span id="myAddress"></span></p>
+            <p><strong>Status:</strong> <span id="marriageStatus">Loading...</span></p>
+            <p><strong>Partner:</strong> <span id="partnerAddress">None</span></p>
+            <p><strong>Joint Balance:</strong> <span id="jointBalance">0</span> ETH</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>💖 Marriage Actions</h2>
+        <div>
+            <input type="text" id="partnerInput" placeholder="Enter Partner Address (0x...)">
+            <button onclick="requestMarriage()">Request Marriage</button>
+            <button class="success" onclick="acceptMarriage()">Accept Marriage Request</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>💰 Joint Assets</h2>
+        <div>
+            <input type="number" id="depositAmount" placeholder="Amount (ETH)">
+            <button class="success" onclick="deposit()">Deposit Funds</button>
+        </div>
+        <hr>
+        <div>
+            <input type="number" id="withdrawAmount" placeholder="Amount (ETH)">
+            <input type="text" id="recipientInput" placeholder="Recipient Address">
+            <button onclick="requestWithdraw()">1. Request Withdraw</button>
+            <button class="success" onclick="confirmWithdraw()">2. Confirm Withdraw</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>👶 Family & Lineage</h2>
+        <input type="text" id="childName" placeholder="Child Name (e.g., Alice)">
+        <button onclick="recordChild()">Record Child Birth</button>
+        <div id="childList" class="status-box"></div>
+    </div>
+
+    <div class="card">
+        <h2>💔 Dissolution</h2>
+        <p>Warning: This will split funds 50/50 and end the contract.</p>
+        <button class="danger" onclick="requestDivorce()">Request / Finalize Divorce</button>
+    </div>
+
+    <script>
+        // ================= 配置区域 =================
+        // 1. 请在这里填入部署后的合约地址
+        const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3"; 
+
+        // 2. 请在这里填入 artifacts/contracts/MarriageRegistry.sol/MarriageRegistry.json 里的 abi 数组
+        const ABI = [
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "childId",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "parent1",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "parent2",
+          "type": "address"
+        }
+      ],
+      "name": "ChildRecorded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "recipient",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "FundsWithdrawn",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "JointFundsDeposited",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
+        }
+      ],
+      "name": "MarriageRegistered",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
+        }
+      ],
+      "name": "MarriageTerminated",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_partner1",
+          "type": "address"
+        }
+      ],
+      "name": "acceptMarriage",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "confirmWithdrawal",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "depositJointFunds",
+      "outputs": [],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_childId",
+          "type": "bytes32"
+        }
+      ],
+      "name": "getChildDetails",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "bytes32",
+              "name": "childId",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "uint256",
+              "name": "birthTime",
+              "type": "uint256"
+            },
+            {
+              "internalType": "address",
+              "name": "parent1",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "parent2",
+              "type": "address"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "marriageId",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct MarriageRegistry.ChildData",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_marriageId",
+          "type": "bytes32"
+        }
+      ],
+      "name": "getChildrenByMarriageId",
+      "outputs": [
+        {
+          "internalType": "bytes32[]",
+          "name": "",
+          "type": "bytes32[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_addr",
+          "type": "address"
+        }
+      ],
+      "name": "getChildrenList",
+      "outputs": [
+        {
+          "internalType": "bytes32[]",
+          "name": "",
+          "type": "bytes32[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_key",
+          "type": "address"
+        }
+      ],
+      "name": "getJointBalance",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getJointBalance",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_addr",
+          "type": "address"
+        }
+      ],
+      "name": "getMarriageDetails",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "isActive",
+          "type": "bool"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "marriageId",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "isMarriedTo",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "marriageRecords",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "partner1",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "partner2",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "isActive",
+          "type": "bool"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "marriageId",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_nameHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "recordChildBirth",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "requestDivorce",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_partner2",
+          "type": "address"
+        }
+      ],
+      "name": "requestMarriage",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_amount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_recipient",
+          "type": "address"
+        }
+      ],
+      "name": "requestWithdrawal",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ];
+        // ===========================================
+
+        let provider, signer, contract;
+
+        async function init() {
+            if (window.ethereum) {
+                provider = new ethers.BrowserProvider(window.ethereum);
+                document.getElementById('connectBtn').addEventListener('click', connectWallet);
+            } else {
+                alert("Please install MetaMask!");
+            }
+        }
+
+        async function connectWallet() {
+            try {
+                await provider.send("eth_requestAccounts", []);
+                signer = await provider.getSigner();
+                const address = await signer.getAddress();
+                
+                document.getElementById('myAddress').innerText = address;
+                document.getElementById('connectBtn').classList.add('hidden');
+                document.getElementById('userInfo').classList.remove('hidden');
+
+                contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+                refreshData();
+            } catch (err) {
+                console.error(err);
+                alert("Connection Failed");
+            }
+        }
+
+        async function refreshData() {
+            if (!contract) return;
+            const myAddr = await signer.getAddress();
+
+            // 1. 获取婚姻详情
+            try {
+                const details = await contract.getMarriageDetails(myAddr);
+                const isActive = details[3]; // bool isActive
+                const p1 = details[0];
+                const p2 = details[1];
+
+                if (isActive) {
+                    document.getElementById('marriageStatus').innerText = "MARRIED 💍";
+                    document.getElementById('marriageStatus').style.color = "green";
+                    // 找出哪一个是配偶
+                    const spouse = (p1.toLowerCase() === myAddr.toLowerCase()) ? p2 : p1;
+                    document.getElementById('partnerAddress').innerText = spouse;
+
+                    // 2. 获取余额 (只有已婚才能调)
+                    try {
+                         // 注意：这里需要处理我们在测试中遇到的 helper vs direct call 问题
+                         // 简单的做法是直接调无参数的，如果失败捕获异常
+                        const balance = await contract.getJointBalance();
+                        document.getElementById('jointBalance').innerText = ethers.formatEther(balance);
+                    } catch(e) { console.log("Balance fetch error", e); }
+
+                    // 3. 获取孩子列表
+                    loadChildren(myAddr);
+
+                } else {
+                    document.getElementById('marriageStatus').innerText = "SINGLE";
+                    document.getElementById('partnerAddress').innerText = "None";
+                    document.getElementById('jointBalance').innerText = "0";
+                }
+            } catch (err) {
+                console.error("Refresh Error:", err);
+            }
+        }
+
+        async function loadChildren(myAddr) {
+            try {
+                const ids = await contract.getChildrenList(myAddr);
+                const listDiv = document.getElementById('childList');
+                listDiv.innerHTML = `Found ${ids.length} records. IDs: <br><small>${ids.join('<br>')}</small>`;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        // --- Actions ---
+
+        async function requestMarriage() {
+            const partner = document.getElementById('partnerInput').value;
+            try {
+                const tx = await contract.requestMarriage(partner);
+                alert("Request Sent! Tx: " + tx.hash);
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function acceptMarriage() {
+            const partner = document.getElementById('partnerInput').value;
+            try {
+                const tx = await contract.acceptMarriage(partner);
+                alert("Accepted! You are now married.");
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function deposit() {
+            const val = document.getElementById('depositAmount').value;
+            try {
+                const tx = await contract.depositJointFunds({ value: ethers.parseEther(val) });
+                alert("Deposited!");
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function requestWithdraw() {
+            const val = document.getElementById('withdrawAmount').value;
+            const to = document.getElementById('recipientInput').value;
+            try {
+                const tx = await contract.requestWithdrawal(ethers.parseEther(val), to);
+                alert("Withdrawal Requested. Spouse must confirm.");
+                await tx.wait();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function confirmWithdraw() {
+            try {
+                const tx = await contract.confirmWithdrawal();
+                alert("Withdrawal Confirmed & Executed!");
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function recordChild() {
+            const name = document.getElementById('childName').value;
+            if (!name) return;
+            // Hash the name string
+            const nameHash = ethers.keccak256(ethers.toUtf8Bytes(name));
+            try {
+                const tx = await contract.recordChildBirth(nameHash);
+                alert("Child Recorded!");
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        async function requestDivorce() {
+            if(!confirm("Are you sure? This will split assets and end the marriage.")) return;
+            try {
+                const tx = await contract.requestDivorce();
+                alert("Divorce action sent.");
+                await tx.wait();
+                refreshData();
+            } catch (err) { alert(err.message); }
+        }
+
+        init();
+    </script>
+</body>
+</html>
