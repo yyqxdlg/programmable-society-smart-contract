@@ -13,17 +13,16 @@ The **Marriage Registry Protocol** is a trustless framework designed to replace 
 ### 1. Installation
 npm install
 
-2. Mandatory Tests
+### 2. Mandatory Tests
 npx hardhat test
 
-3. Code Coverage (Bonus: 100%)
+### 3. Code Coverage (Bonus: 100%)
 npx hardhat coverage
 
-4. Fuzzing Test (Bonus)
-Bash
+### 4. Fuzzing Test (Bonus)
 npx hardhat test test/fuzzTest.js
 
-5. Run DApp
+### 5. Run DApp
 Start Node: npx hardhat node
 Deploy: npx hardhat run scripts/deploy.js --network localhost
 Update index.html with the new Contract Address.
